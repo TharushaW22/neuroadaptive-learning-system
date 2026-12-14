@@ -1,4 +1,4 @@
-import json as _json
+# app.py
 import numpy as np                      
 import streamlit as st
 
@@ -9,6 +9,8 @@ from llm.prompts import build_messages
 from llm.client import chat, LLMUnavailable
 from comparison import run as run_comparison
 from config import Config
+from topic_bank import (TOPIC_KEYWORDS, TOPIC_QUESTION_BANK, detect_topic, 
+                        session_topic_hint, generate_posttest_with_llm)
 
 try:
     from student_profile import PRIOR_SCALAR
@@ -18,369 +20,6 @@ except ImportError:
 def pre_score_from_prior(prior_value: str) -> float:
     """Beginner -> 30, Intermediate -> 55, Advanced -> 80."""
     return 30.0 + PRIOR_SCALAR[prior_value] * 50.0
-
-
-# ============================================================
-# TOPIC BANK (used for the post-test only)
-# ============================================================
-TOPIC_KEYWORDS = {
-    "dna":            ["dna", "deoxyribonucleic", "nucleotide", "base pair", "double helix"],
-    "rna":            ["rna", "ribonucleic", "mrna", "trna", "transcription", "translation"],
-    "mitosis":        ["mitosis", "prophase", "metaphase", "anaphase", "telophase"],
-    "meiosis":        ["meiosis", "gamete", "crossing over", "haploid"],
-    "photosynthesis": ["photosynthesis", "chloroplast", "calvin", "light reaction"],
-    "respiration":    ["respiration", "glycolysis", "krebs", "mitochondria", "atp"],
-    "blood":          ["blood", "red blood", "rbc", "hemoglobin", "circulation",
-                       "white blood", "platelet", "plasma"],
-    "protein":        ["protein synthesis", "amino acid", "ribosome", "polypeptide"],
-    "enzyme":         ["enzyme", "catalyst", "substrate", "active site"],
-    "cell":           ["organelle", "cell membrane", "cytoplasm", "nucleus", "vacuole", "lysosome"],
-    "genetics":       ["genetic", "allele", "phenotype", "genotype", "punnett", "inheritance"],
-    "evolution":      ["evolution", "darwin", "natural selection", "fossil", "mutation"],
-    "nervous":        ["nervous", "neuron", "synapse", "brain", "nerve"],
-    "immune":         ["immune", "antibody", "pathogen", "b cell", "t cell", "vaccine"],
-    "hormone":        ["hormone", "insulin", "pituitary", "thyroid", "adrenaline"],
-}
-
-TOPIC_QUESTION_BANK = {
-    "dna": {
-        "name": "DNA",
-        "questions": [
-            {"q": "What is the main function of DNA?",
-             "options": ["Store genetic information", "Produce energy",
-                         "Build cell walls", "Transport oxygen"],
-             "correct": "Store genetic information"},
-            {"q": "During which phase of the cell cycle does DNA replication occur?",
-             "options": ["Prophase", "S phase", "Anaphase", "Telophase"],
-             "correct": "S phase"},
-            {"q": "Which base pairs with Adenine in DNA?",
-             "options": ["Guanine", "Cytosine", "Thymine", "Uracil"],
-             "correct": "Thymine"},
-        ],
-    },
-    "rna": {
-        "name": "RNA",
-        "questions": [
-            {"q": "What sugar is found in RNA?",
-             "options": ["Deoxyribose", "Ribose", "Glucose", "Fructose"],
-             "correct": "Ribose"},
-            {"q": "Which base is found in RNA but NOT in DNA?",
-             "options": ["Adenine", "Thymine", "Uracil", "Guanine"],
-             "correct": "Uracil"},
-            {"q": "What is the main role of mRNA?",
-             "options": ["Carry amino acids",
-                         "Carry genetic message from DNA to ribosome",
-                         "Form the ribosome", "Store energy"],
-             "correct": "Carry genetic message from DNA to ribosome"},
-        ],
-    },
-    "mitosis": {
-        "name": "Mitosis",
-        "questions": [
-            {"q": "What is the main result of mitosis?",
-             "options": ["Two identical cells", "Four different cells",
-                         "One cell", "No cells"],
-             "correct": "Two identical cells"},
-            {"q": "During which phase do chromosomes align at the cell's center?",
-             "options": ["Prophase", "Metaphase", "Anaphase", "Telophase"],
-             "correct": "Metaphase"},
-            {"q": "What is the correct order of mitosis stages?",
-             "options": ["Prophase, Metaphase, Anaphase, Telophase",
-                         "Metaphase, Prophase, Telophase, Anaphase",
-                         "Anaphase, Metaphase, Prophase, Telophase",
-                         "Telophase, Anaphase, Metaphase, Prophase"],
-             "correct": "Prophase, Metaphase, Anaphase, Telophase"},
-        ],
-    },
-    "meiosis": {
-        "name": "Meiosis",
-        "questions": [
-            {"q": "How many cells does meiosis produce?",
-             "options": ["Two", "Three", "Four", "Eight"],
-             "correct": "Four"},
-            {"q": "What is the main purpose of meiosis?",
-             "options": ["Growth", "Repair", "Produce gametes", "Produce energy"],
-             "correct": "Produce gametes"},
-            {"q": "What is 'crossing over'?",
-             "options": ["Chromosomes condensing", "DNA replicating",
-                         "Homologous chromosomes exchanging segments",
-                         "Cells dividing"],
-             "correct": "Homologous chromosomes exchanging segments"},
-        ],
-    },
-    "photosynthesis": {
-        "name": "Photosynthesis",
-        "questions": [
-            {"q": "Where does photosynthesis occur?",
-             "options": ["Mitochondria", "Chloroplast", "Nucleus", "Ribosome"],
-             "correct": "Chloroplast"},
-            {"q": "What gas is released during photosynthesis?",
-             "options": ["Carbon dioxide", "Nitrogen", "Oxygen", "Hydrogen"],
-             "correct": "Oxygen"},
-            {"q": "What are the main inputs of photosynthesis?",
-             "options": ["Glucose and oxygen", "Carbon dioxide and water",
-                         "ATP and glucose", "Nitrogen and water"],
-             "correct": "Carbon dioxide and water"},
-        ],
-    },
-    "respiration": {
-        "name": "Cellular respiration",
-        "questions": [
-            {"q": "What is the main product of cellular respiration?",
-             "options": ["Glucose", "ATP", "Oxygen", "DNA"],
-             "correct": "ATP"},
-            {"q": "Where does the Krebs cycle occur?",
-             "options": ["Cytoplasm", "Nucleus", "Mitochondrial matrix", "Ribosome"],
-             "correct": "Mitochondrial matrix"},
-            {"q": "What gas is consumed during cellular respiration?",
-             "options": ["Oxygen", "Nitrogen", "Carbon dioxide", "Hydrogen"],
-             "correct": "Oxygen"},
-        ],
-    },
-    "blood": {
-        "name": "Red blood cells and circulation",
-        "questions": [
-            {"q": "What is the main function of red blood cells?",
-             "options": ["Transport oxygen", "Produce hormones",
-                         "Fight infection", "Digest food"],
-             "correct": "Transport oxygen"},
-            {"q": "What molecule inside red blood cells carries oxygen?",
-             "options": ["Hemoglobin", "Insulin", "Collagen", "Keratin"],
-             "correct": "Hemoglobin"},
-            {"q": "What is the approximate lifespan of a red blood cell?",
-             "options": ["120 days", "10 days", "1 year", "24 hours"],
-             "correct": "120 days"},
-        ],
-    },
-    "protein": {
-        "name": "Protein synthesis",
-        "questions": [
-            {"q": "What monomers make up proteins?",
-             "options": ["Fatty acids", "Amino acids", "Nucleotides", "Monosaccharides"],
-             "correct": "Amino acids"},
-            {"q": "Where does translation occur?",
-             "options": ["Nucleus", "Ribosome", "Mitochondria", "Golgi apparatus"],
-             "correct": "Ribosome"},
-            {"q": "Which molecule carries amino acids to the ribosome?",
-             "options": ["mRNA", "tRNA", "rRNA", "DNA"],
-             "correct": "tRNA"},
-        ],
-    },
-    "enzyme": {
-        "name": "Enzymes",
-        "questions": [
-            {"q": "What does an enzyme do to a chemical reaction?",
-             "options": ["Slows it down", "Speeds it up",
-                         "Stops it", "Reverses it"],
-             "correct": "Speeds it up"},
-            {"q": "What is the region where the substrate binds called?",
-             "options": ["Allosteric site", "Active site",
-                         "Binding pocket", "Receptor"],
-             "correct": "Active site"},
-            {"q": "What happens to most enzymes at very high temperatures?",
-             "options": ["They speed up", "They denature",
-                         "They double", "They stay the same"],
-             "correct": "They denature"},
-        ],
-    },
-    "cell": {
-        "name": "Cell structure",
-        "questions": [
-            {"q": "Which organelle is the site of ATP production?",
-             "options": ["Nucleus", "Mitochondria", "Ribosome", "Golgi apparatus"],
-             "correct": "Mitochondria"},
-            {"q": "What controls what enters and exits the cell?",
-             "options": ["Cytoplasm", "Cell membrane", "Nucleus", "Vacuole"],
-             "correct": "Cell membrane"},
-            {"q": "Which organelle contains digestive enzymes?",
-             "options": ["Lysosome", "Ribosome", "Nucleolus", "Centriole"],
-             "correct": "Lysosome"},
-        ],
-    },
-    "genetics": {
-        "name": "Genetics",
-        "questions": [
-            {"q": "What is the term for different forms of the same gene?",
-             "options": ["Chromosomes", "Alleles", "Codons", "Ribosomes"],
-             "correct": "Alleles"},
-            {"q": "What term describes the physical expression of a trait?",
-             "options": ["Genotype", "Phenotype", "Karyotype", "Allele"],
-             "correct": "Phenotype"},
-            {"q": "In a cross Aa x Aa, what fraction of offspring are typically recessive?",
-             "options": ["0", "1/2", "1/4", "All"],
-             "correct": "1/4"},
-        ],
-    },
-    "evolution": {
-        "name": "Evolution",
-        "questions": [
-            {"q": "What did Darwin call the process by which favourable traits spread?",
-             "options": ["Mutation", "Natural selection", "Genetic drift", "Migration"],
-             "correct": "Natural selection"},
-            {"q": "What is a change in DNA sequence called?",
-             "options": ["Replication", "Mutation", "Transcription", "Translation"],
-             "correct": "Mutation"},
-            {"q": "What are the preserved remains of ancient organisms called?",
-             "options": ["Artifacts", "Fossils", "Minerals", "Sediments"],
-             "correct": "Fossils"},
-        ],
-    },
-    "nervous": {
-        "name": "Nervous system",
-        "questions": [
-            {"q": "What is the basic functional unit of the nervous system?",
-             "options": ["Neuron", "Synapse", "Axon", "Ganglion"],
-             "correct": "Neuron"},
-            {"q": "What part of the neuron receives incoming signals?",
-             "options": ["Axon", "Dendrites", "Myelin sheath", "Terminal"],
-             "correct": "Dendrites"},
-            {"q": "What is the gap between two neurons called?",
-             "options": ["Node", "Synapse", "Gap junction", "Vesicle"],
-             "correct": "Synapse"},
-        ],
-    },
-    "immune": {
-        "name": "Immune system",
-        "questions": [
-            {"q": "Which cells produce antibodies?",
-             "options": ["B cells", "T cells", "Macrophages", "Platelets"],
-             "correct": "B cells"},
-            {"q": "What is the first line of defence against pathogens?",
-             "options": ["Antibodies", "Skin and mucous membranes",
-                         "T cells", "Bone marrow"],
-             "correct": "Skin and mucous membranes"},
-            {"q": "What is the process of white blood cells engulfing pathogens called?",
-             "options": ["Osmosis", "Phagocytosis", "Diffusion", "Apoptosis"],
-             "correct": "Phagocytosis"},
-        ],
-    },
-    "hormone": {
-        "name": "Hormones",
-        "questions": [
-            {"q": "Which gland is known as the master gland?",
-             "options": ["Thyroid", "Adrenal", "Pituitary", "Pancreas"],
-             "correct": "Pituitary"},
-            {"q": "Which hormone regulates blood glucose?",
-             "options": ["Insulin", "Adrenaline", "Thyroxine", "Cortisol"],
-             "correct": "Insulin"},
-            {"q": "Hormones are transported mainly via which system?",
-             "options": ["Nervous system", "Circulatory system",
-                         "Lymphatic system", "Digestive system"],
-             "correct": "Circulatory system"},
-        ],
-    },
-    "general": {
-        "name": "General biology",
-        "questions": [
-            {"q": "What is the basic unit of life?",
-             "options": ["Atom", "Molecule", "Cell", "Organ"],
-             "correct": "Cell"},
-            {"q": "What organelle produces most of the cell's ATP?",
-             "options": ["Nucleus", "Mitochondria", "Ribosome", "Golgi"],
-             "correct": "Mitochondria"},
-            {"q": "What is the process by which cells make proteins called?",
-             "options": ["Photosynthesis", "Respiration",
-                         "Protein synthesis", "Replication"],
-             "correct": "Protein synthesis"},
-        ],
-    },
-}
-
-
-def detect_topic(messages) -> str:
-    """Scan user messages and return the best-matching topic key."""
-    user_text = " ".join(
-        m["content"].lower() for m in messages if m.get("role") == "user"
-    )
-    if not user_text.strip():
-        return "general"
-    scores = {
-        topic: sum(1 for kw in kws if kw in user_text)
-        for topic, kws in TOPIC_KEYWORDS.items()
-    }
-    best = max(scores, key=scores.get)
-    return best if scores[best] > 0 else "general"
-
-
-def session_topic_hint(messages) -> str:
-    """Return the first substantive user message as a topic anchor."""
-    for m in messages:
-        if m.get("role") == "user":
-            text = m.get("content", "").strip()
-            if len(text.split()) >= 3:
-                return text
-    return ""
-
-
-def generate_posttest_with_llm(messages) -> dict:
-    """
-    Ask the LLM to write 3 MCQs based on the student's session.
-    Returns the same schema as TOPIC_QUESTION_BANK entries.
-    Falls back to the 'general' bank if the LLM fails or returns bad JSON.
-    """
-    transcript = "\n".join(
-        f"{m['role']}: {m['content'][:300]}"
-        for m in messages[-6:]
-        if m.get("role") in ("user", "assistant") and m.get("content")
-    )
-
-    prompt = f"""You are an exam writer for a biology tutor.
-
-Below is a short transcript of a tutoring session between a student and an AI tutor.
-
---- TRANSCRIPT START ---
-{transcript}
---- TRANSCRIPT END ---
-
-Task:
-Generate exactly 3 multiple-choice questions (4 options each) that test the
-student's understanding of the SPECIFIC TOPIC discussed in the transcript.
-
-Requirements:
-- Detect the main topic from the transcript.
-- Every question must be about that topic.
-- Exactly 4 options per question.
-- Mark one option as the correct answer.
-- Do NOT ask about the tutor's teaching strategy or the student's state.
-- Keep each question short and clear.
-
-Return ONLY valid JSON in this exact shape, no commentary:
-{{
-  "name": "<short topic name>",
-  "questions": [
-    {{"q": "<q1>", "options": ["a","b","c","d"], "correct": "<exact correct option text>"}},
-    {{"q": "<q2>", "options": ["a","b","c","d"], "correct": "<exact correct option text>"}},
-    {{"q": "<q3>", "options": ["a","b","c","d"], "correct": "<exact correct option text>"}}
-  ]
-}}"""
-
-    try:
-        text, _ = chat([{"role": "user", "content": prompt}])
-    except LLMUnavailable:
-        return TOPIC_QUESTION_BANK["general"]
-
-    try:
-        start = text.index("{")
-        end = text.rindex("}") + 1
-        data = _json.loads(text[start:end])
-        if (
-            isinstance(data.get("name"), str)
-            and isinstance(data.get("questions"), list)
-            and len(data["questions"]) == 3
-            and all(
-                isinstance(q.get("q"), str)
-                and isinstance(q.get("options"), list)
-                and len(q["options"]) == 4
-                and isinstance(q.get("correct"), str)
-                and q["correct"] in q["options"]
-                for q in data["questions"]
-            )
-        ):
-            return data
-    except (ValueError, _json.JSONDecodeError, KeyError):
-        pass
-
-    return TOPIC_QUESTION_BANK["general"]
 
 
 # ============================================================
@@ -758,7 +397,7 @@ with st.sidebar:
         st.session_state.posttest_topic = None
         st.session_state.posttest_topic_name = None
         st.session_state.interactions = 0
-        # ✅ NEW — reset workload-delta tracking
+        #  — reset workload-delta tracking
         st.session_state.baseline_workload_samples = []
         st.session_state.workload_start = None
         st.session_state.workload_end = None
@@ -804,7 +443,7 @@ if not st.session_state.posttest_open:
             confusion=confusion, readiness=readiness, workload=workload)
         st.session_state.last_state = state
 
-        # ✅ NEW — capture the baseline workload (first 2 readings = "first 2 minutes")
+        # capture the baseline workload (first 2 readings = "first 2 minutes")
         if len(st.session_state.baseline_workload_samples) < 2:
             st.session_state.baseline_workload_samples.append(float(state.workload))
 
@@ -910,7 +549,7 @@ if st.session_state.posttest_open:
     with st.form("posttest"):
         answers = []
         for i, item in enumerate(questions):
-            st.markdown(f"**Q{i+1}.** {item['q']}")
+            st.markdown(f"**Q{i+1}.** {item['q']} *({item.get('bloom', 'Remember')} level)*")
             ans = st.radio(f"Q{i+1}", item["options"], key=f"pt_q{i}",
                            label_visibility="collapsed")
             answers.append(ans)
@@ -923,13 +562,21 @@ if st.session_state.posttest_open:
             skip = st.form_submit_button("⏭ Skip (no update)")
 
     if submitted:
+        # 1. Standard Calculation
         correct = sum(1 for i, item in enumerate(questions)
                       if answers[i] == item["correct"])
         post_score = correct / len(questions) * 100
 
+        # 2. Bloom's Taxonomy Weighted Calculation
+        bloom_weights = {"Remember": 1, "Understand": 1, "Apply": 2, "Analyze": 3, "Evaluate": 3, "Create": 4}
+        total_bloom_weight = sum(bloom_weights.get(q.get("bloom", "Remember"), 1) for q in questions)
+        earned_bloom_weight = sum(
+            bloom_weights.get(q.get("bloom", "Remember"), 1) 
+            for i, q in enumerate(questions) if answers[i] == q["correct"]
+        )
+        bloom_post_score = (earned_bloom_weight / total_bloom_weight) * 100
+
         # objective cognitive load (EEG Workload Delta)
-        # workload_start  = mean of first 2 readings ("first 2 minutes")
-        # workload_end    = current slider value  ("last reading")
         workload_delta = None
         if st.session_state.baseline_workload_samples:
             workload_start = float(np.mean(st.session_state.baseline_workload_samples))
@@ -939,18 +586,27 @@ if st.session_state.posttest_open:
             st.session_state.workload_end   = workload_end
             st.session_state.workload_delta = workload_delta
 
+        # Compute signals (Pass the new bloom_post_score)
         sig = EvaluationSignal(
             pre_score=st.session_state.pre_score,
             post_score=post_score,
+            bloom_post_score=bloom_post_score, # Pass it here
             workload_start=st.session_state.workload_start,
             workload_end=st.session_state.workload_end,
             workload_delta=workload_delta,
         ).compute()
 
         st.success(
-            f"Post-test: **{post_score:.0f}%** ({correct}/{len(questions)}) | "
-            f"Learning gain: **{sig.learning_gain:.2f}** | "
-            f"Normalized gain: **{sig.normalized_gain:.2f}**"
+            f"**Raw Post-test Score:** {post_score:.0f}% ({correct}/{len(questions)}) | "
+            f"**Raw Learning gain:** {sig.learning_gain:.2f} | "
+            f"**Normalized gain:** {sig.normalized_gain:.2f}"
+        )
+        
+        #  Display Bloom's Result
+        st.info(
+            f"🧠 **Bloom's Weighted Score:** {bloom_post_score:.0f}% | "
+            f"**Bloom's Depth Gain:** {sig.bloom_depth_gain:.2f}\n\n"
+            f"*(Higher weight given to Apply/Analyze questions to reward deep learning)*"
         )
 
         # display the objective cognitive-load change

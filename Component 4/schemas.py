@@ -68,6 +68,11 @@ class EvaluationSignal(BaseModel):
     post_score: float = Field(..., ge=0, le=100)
     learning_gain: Optional[float] = None
     normalized_gain: Optional[float] = None
+
+    # ✅ NEW: Bloom's Taxonomy Metrics
+    bloom_post_score: Optional[float] = None
+    bloom_depth_gain: Optional[float] = None
+
     # objective cognitive load (EEG Workload Delta) ----
     workload_start: Optional[float] = None       # baseline workload (first 2 readings)
     workload_end: Optional[float] = None         # workload at end of session
@@ -75,11 +80,17 @@ class EvaluationSignal(BaseModel):
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
     def compute(self) -> "EvaluationSignal":
+        # Standard Gain
         self.learning_gain = (self.post_score - self.pre_score) / 100.0
         denom = 100.0 - self.pre_score
         self.normalized_gain = (
             (self.post_score - self.pre_score) / denom if denom > 1e-9 else None
         )
+
+        # ✅ NEW: Bloom's Gain (High-level depth)
+        if self.bloom_post_score is not None:
+            self.bloom_depth_gain = (self.bloom_post_score - self.pre_score) / 100.0
+
         return self
 
 
